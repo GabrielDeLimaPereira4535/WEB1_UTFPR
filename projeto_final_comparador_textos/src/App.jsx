@@ -1,6 +1,11 @@
+
 import { useState } from 'react';
+
+// Hooks personalizados
 import { useHistorico } from './hooks/useHistorico';
 import { useNotificacao } from './hooks/useNotificacao';
+
+// Componentes
 import Header from './components/Header';
 import Footer from './components/Footer';
 import CampoTexto from './components/CampoTexto';
@@ -10,11 +15,18 @@ import Historico from './components/Historico';
 import Notificacao from './components/Notificacao';
 import Anuncio from './components/Anuncio';
 import Instrucoes from './components/Instrucoes';
-import './App.css';
+
+// Funções auxiliares
 import { contarTexto } from './utils/contador';
 import { calcularDiferencas } from './utils/comparador';
 
-const TAMANHO_MAXIMO = 1024 * 1024;
+// Serviços
+import { buscarExemplos } from './services/exemploService';
+import { lerArquivoTexto } from './services/arquivoService';
+import { copiarTexto } from './services/clipboardService';
+
+// Estilos
+import './App.css';
 
 function App() {
 
@@ -27,6 +39,7 @@ function App() {
         diferencas: []
     });
 
+    // Hook de histórico
     const {
         historico,
         salvarComparacao,
@@ -42,11 +55,14 @@ function App() {
 
     const [statusExemplo, setStatusExemplo] = useState('');
     const [carregando, setCarregando] = useState(false);
+
+    // Hook de notificações
     const {
         notificacao,
         mostrarNotificacao
     } = useNotificacao();
 
+    // Contadores derivados dos estados
     const contador1 = contarTexto(texto1);
     const contador2 = contarTexto(texto2);
 
@@ -67,7 +83,6 @@ function App() {
         salvarComparacao(texto1, texto2);
     }
 
-
     // Limpa os campos
     function limparTextos() {
 
@@ -85,7 +100,7 @@ function App() {
         });
     }
 
-    // Clipboard API
+    // Copia o resultado utilizando o serviço Clipboard
     async function copiarResultado() {
 
         const conteudo = resultado.mensagem ||
@@ -94,7 +109,8 @@ function App() {
                 .join(' ');
 
         try {
-            await navigator.clipboard.writeText(conteudo);
+
+            await copiarTexto(conteudo);
 
             mostrarNotificacao(
                 '✓ Resultado copiado para a área de transferência!'
@@ -135,27 +151,7 @@ function App() {
         });
     }
 
-    // Busca arquivos JSON
-    async function buscarExemplo(caminho) {
-
-        const resposta = await fetch(caminho);
-
-        if (!resposta.ok) {
-            throw new Error(
-                'Erro HTTP: ' + resposta.status
-            );
-        }
-
-        const dados = await resposta.json();
-
-        if (typeof dados.texto !== 'string') {
-            throw new Error('Formato JSON inválido.');
-        }
-
-        return dados;
-    }
-
-    // Carrega os exemplos simultaneamente
+    // Carrega exemplos utilizando o serviço Fetch
     async function carregarExemplo() {
 
         setCarregando(true);
@@ -163,20 +159,11 @@ function App() {
 
         try {
 
-            const base = import.meta.env.BASE_URL;
+            const { original, modificado } =
+                await buscarExemplos();
 
-            const [original, modificado] =
-                await Promise.all([
-                    buscarExemplo(
-                        base + 'dados/exemplo-original.json'
-                    ),
-                    buscarExemplo(
-                        base + 'dados/exemplo-modificado.json'
-                    )
-                ]);
-
-            setTexto1(original.texto);
-            setTexto2(modificado.texto);
+            setTexto1(original);
+            setTexto2(modificado);
 
             setNomeArquivo1('Nenhum arquivo selecionado.');
             setNomeArquivo2('Nenhum arquivo selecionado.');
@@ -193,7 +180,10 @@ function App() {
         } catch (erro) {
 
             console.error(erro);
-            setStatusExemplo('Erro ao carregar exemplos.');
+
+            setStatusExemplo(
+                'Erro ao carregar exemplos.'
+            );
 
         } finally {
 
@@ -201,7 +191,7 @@ function App() {
         }
     }
 
-    // File API
+    // Importa arquivos utilizando o serviço File API
     async function importarArquivo(evento, setTexto, setNome) {
 
         const input = evento.currentTarget;
@@ -211,34 +201,13 @@ function App() {
 
         input.value = '';
 
-        if (!arquivo.name.toLowerCase().endsWith('.txt')) {
-
-            mostrarNotificacao(
-                'Selecione apenas arquivos .txt.',
-                true
-            );
-
-            return;
-        }
-
-        if (arquivo.size > TAMANHO_MAXIMO) {
-
-            mostrarNotificacao(
-                'O arquivo deve ter no máximo 1 MB.',
-                true
-            );
-
-            return;
-        }
-
         try {
 
-            setNome('Importando arquivo...');
-
-            const conteudo = await arquivo.text();
+            const { nome, conteudo } =
+                await lerArquivoTexto(arquivo);
 
             setTexto(conteudo);
-            setNome('Arquivo importado: ' + arquivo.name);
+            setNome('Arquivo importado: ' + nome);
 
             setStatusExemplo('');
 
@@ -250,7 +219,11 @@ function App() {
         } catch (erro) {
 
             console.error(erro);
-            setNome('Erro ao importar arquivo.');
+
+            mostrarNotificacao(
+                erro.message || 'Erro ao importar arquivo.',
+                true
+            );
         }
     }
 
